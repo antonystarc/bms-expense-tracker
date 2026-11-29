@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "BookMyShow Expense Tracker",
+  "version": "1.0",
+  "description": "Calculates total spending from your BookMyShow booking history locally.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["https://in.bookmyshow.com/*"],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
