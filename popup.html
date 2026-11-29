@@ -11,10 +11,24 @@
       color: #ffffff;
       margin: 0;
     }
-    h2 {
-      margin: 0 0 12px;
-      font-size: 16px;
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
       color: #f84464;
+    }
+    .header-icon {
+      width: 22px;
+      height: 22px;
+      background: #ffffff;
+      border-radius: 4px;
+      padding: 2px;
+    }
+    .header h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
     }
     .summary-card {
       background: #222222;
@@ -24,8 +38,12 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      border: 1px solid #2e2e2e;
     }
-    .label {
+    .label-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
       font-size: 11px;
       color: #aaaaaa;
       text-transform: uppercase;
@@ -34,7 +52,7 @@
     .value {
       font-size: 20px;
       font-weight: bold;
-      margin-top: 2px;
+      margin-top: 4px;
     }
     button {
       width: 100%;
@@ -46,6 +64,11 @@
       font-weight: 600;
       cursor: pointer;
       margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13px;
     }
     button:hover {
       background: #e03553;
@@ -86,11 +109,9 @@
       border-radius: 4px;
       background: #2c2c2c;
       color: #777777;
-      font-size: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      text-align: center;
       flex-shrink: 0;
     }
     .ticket-info {
@@ -118,18 +139,47 @@
   </style>
 </head>
 <body>
-  <h2>BMS Ticket &amp; Expense Gallery</h2>
+  <div class="header">
+    <img src="icons/icon48.png" alt="Logo" class="header-icon">
+    <h2>BMS Ticket &amp; Expense Gallery</h2>
+  </div>
+
   <div class="summary-card">
     <div>
-      <div class="label">Total Spent</div>
+      <div class="label-row">
+        <!-- Lucide: receipt-indian-rupee -->
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/>
+          <path d="M8 7h8"/><path d="M12 17.5 8 15h1a4 4 0 0 0 0-8"/><path d="M8 11h8"/>
+        </svg>
+        <span>Total Spent</span>
+      </div>
       <div class="value" id="total">₹0.00</div>
     </div>
+
     <div style="text-align: right;">
-      <div class="label">Tickets</div>
+      <div class="label-row" style="justify-content: flex-end;">
+        <!-- Lucide: ticket -->
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+          <path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>
+        </svg>
+        <span>Tickets</span>
+      </div>
       <div class="value" id="count">0</div>
     </div>
   </div>
-  <button id="scanBtn">Scan Bookings &amp; Posters</button>
+
+  <button id="scanBtn">
+    <!-- Lucide: scan-search -->
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+      <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+      <circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>
+    </svg>
+    <span>Scan Bookings &amp; Posters</span>
+  </button>
+
   <div id="status">Open BookMyShow &rarr; Profile &rarr; Your Orders, scroll down to load posters, then click Scan.</div>
   <div class="ticket-list" id="ticketList"></div>
   <script src="popup.js"></script>
