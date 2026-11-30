@@ -54,24 +54,39 @@
       font-weight: bold;
       margin-top: 4px;
     }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
     button {
-      width: 100%;
-      padding: 10px;
+      flex: 1;
+      padding: 10px 8px;
       background: #f84464;
       color: white;
       border: none;
       border-radius: 6px;
       font-weight: 600;
       cursor: pointer;
-      margin-bottom: 10px;
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      font-size: 13px;
+      gap: 6px;
+      font-size: 12px;
     }
     button:hover {
       background: #e03553;
+    }
+    button.secondary {
+      background: #2a2a2a;
+      border: 1px solid #3d3d3d;
+    }
+    button.secondary:hover:not(:disabled) {
+      background: #363636;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
     #status {
       font-size: 12px;
@@ -170,17 +185,28 @@
     </div>
   </div>
 
-  <button id="scanBtn">
-    <!-- Lucide: scan-search -->
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
-      <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
-      <circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>
-    </svg>
-    <span>Scan Bookings &amp; Posters</span>
-  </button>
+  <div class="btn-row">
+    <button id="scanBtn">
+      <!-- Lucide: scan-search -->
+      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+        <circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>
+      </svg>
+      <span>Scan Orders</span>
+    </button>
 
-  <div id="status">Open BookMyShow &rarr; Profile &rarr; Your Orders, scroll down to load posters, then click Scan.</div>
+    <button id="exportPdfBtn" class="secondary" disabled>
+      <!-- Lucide: file-down -->
+      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
+        <path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>
+      </svg>
+      <span>Export PDF</span>
+    </button>
+  </div>
+
+  <div id="status">Open BookMyShow &rarr; Profile &rarr; Your Orders, then click Scan Orders.</div>
   <div class="ticket-list" id="ticketList"></div>
   <script src="popup.js"></script>
 </body>

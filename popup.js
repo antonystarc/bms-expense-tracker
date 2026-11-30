@@ -1,9 +1,12 @@
+let latestScanData = null;
+
 document.getElementById("scanBtn").addEventListener("click", async () => {
   const statusEl = document.getElementById("status");
   const totalEl = document.getElementById("total");
   const countEl = document.getElementById("count");
   const listEl = document.getElementById("ticketList");
   const scanBtn = document.getElementById("scanBtn");
+  const exportPdfBtn = document.getElementById("exportPdfBtn");
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
@@ -13,7 +16,7 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
   }
 
   scanBtn.disabled = true;
-  scanBtn.style.opacity = "0.7";
+  exportPdfBtn.disabled = true;
   statusEl.textContent = "Auto-scrolling and scanning all orders... Please keep this popup open.";
 
   chrome.scripting.executeScript(
@@ -21,9 +24,8 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
       target: { tabId: tab.id },
       func: autoScrollAndScrapeBookMyShow
     },
-    (results) => {
+    async (results) => {
       scanBtn.disabled = false;
-      scanBtn.style.opacity = "1";
 
       if (chrome.runtime.lastError || !results || !results[0]) {
         statusEl.textContent = "Could not read page. Refresh BookMyShow and try again.";
@@ -31,6 +33,17 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
       }
 
       const { totalAmount, bookings } = results[0].result;
+      latestScanData = {
+        totalAmount,
+        bookings,
+        exportedAt: new Date().toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric"
+        })
+      };
+
+      await chrome.storage.local.set({ bmsExportData: latestScanData });
 
       totalEl.textContent = `₹${totalAmount.toLocaleString("en-IN", {
         minimumFractionDigits: 2,
@@ -44,7 +57,8 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
         return;
       }
 
-      statusEl.textContent = `Completed! Scanned ${bookings.length} unique booking(s).`;
+      exportPdfBtn.disabled = false;
+      statusEl.textContent = `Scanned ${bookings.length} booking(s). Click Export PDF to save poster sheet.`;
 
       bookings.forEach((item) => {
         const card = document.createElement("div");
@@ -92,6 +106,11 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
   );
 });
 
+document.getElementById("exportPdfBtn").addEventListener("click", () => {
+  if (!latestScanData || latestScanData.bookings.length === 0) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL("report.html") });
+});
+
 function createPlaceholder() {
   const div = document.createElement("div");
   div.className = "poster-placeholder";
@@ -110,7 +129,6 @@ async function autoScrollAndScrapeBookMyShow() {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const collectedMap = new Map();
 
-  // Lines that belong to fee breakdowns / metadata and should NEVER be treated as a movie title
   const JUNK_LINE_REGEX = /^(?:₹|Rs\.?|Ticket\s*price|Convenience\s*fees?|Incl\.?\s*of\s*Tax|Base\s*Amount|Integrated\s*GST|Central\s*GST|State\s*GST|IGST|CGST|SGST|Amount\s*Paid|Total\s*Amount|Sub\s*Total|Discount|Offer|Booking\s*ID|Order\s*ID|M-Ticket|Box\s*Office|Confirmed|Cancelled|Failed|Refunded|Payment\s*Mode|UPI|Credit\s*Card|Debit\s*Card|Net\s*Banking|View\s*Details|Download|Send\s*to)/i;
 
   function getScrollContainer() {
@@ -125,7 +143,6 @@ async function autoScrollAndScrapeBookMyShow() {
   }
 
   function extractVisibleCards() {
-    // 1. Anchor on "Amount Paid" / "Total Amount" labels so sub-items (Ticket price, Convenience fees) are ignored
     const allNodes = Array.from(document.querySelectorAll("div, span, p, td, th, strong, b"));
     const paidLabelNodes = allNodes.filter((el) => {
       if (el.children.length > 0) return false;
@@ -134,7 +151,6 @@ async function autoScrollAndScrapeBookMyShow() {
     });
 
     paidLabelNodes.forEach((labelEl) => {
-      // Find the row containing both "Amount Paid" and its ₹ value
       let row = labelEl.parentElement;
       let finalAmount = null;
 
@@ -152,12 +168,10 @@ async function autoScrollAndScrapeBookMyShow() {
 
       if (!finalAmount) return;
 
-      // 2. Walk higher up to the full outer booking card (must contain movie title text outside price labels, and ideally a poster <img>)
       let card = row ? row.parentElement : labelEl.parentElement;
       let bestCard = null;
 
       for (let depth = 0; depth < 12 && card && card !== document.body; depth++) {
-        // Stop climbing if this wrapper contains MORE than one "Amount Paid" (meaning we hit the list wrapper of multiple orders)
         const paidCount = (card.innerText.match(/(?:Amount\s*Paid|Total\s*Amount)/gi) || []).length;
         if (paidCount > 1) break;
 
@@ -173,7 +187,6 @@ async function autoScrollAndScrapeBookMyShow() {
         const imgs = Array.from(card.querySelectorAll("img")).filter((img) => {
           const src = img.currentSrc || img.src || img.getAttribute("data-src") || "";
           const rect = img.getBoundingClientRect();
-          // Movie posters are vertical/rectangular thumbnails (>35px), ignoring tiny 16px UI icons
           return (
             src.startsWith("http") &&
             !src.includes("icon") &&
@@ -182,13 +195,11 @@ async function autoScrollAndScrapeBookMyShow() {
           );
         });
 
-        // Once we find a container that holds both valid non-price text (movie title) and a poster image, lock it in
         if (candidateTitles.length >= 1 && imgs.length >= 1) {
           bestCard = { card, img: imgs[0], lines, candidateTitles };
           break;
         }
 
-        // Keep fallback container with valid movie titles in case an older booking truly has no poster
         if (candidateTitles.length >= 2 && !bestCard) {
           bestCard = { card, img: null, lines, candidateTitles };
         }
@@ -201,7 +212,6 @@ async function autoScrollAndScrapeBookMyShow() {
       const fullText = bestCard.lines.join(" | ");
       const bookingIdMatch = fullText.match(/(?:Booking\s*ID|Order\s*ID)\s*:?\s*([A-Z0-9]{6,})/i);
 
-      // Prefer semantic heading tags inside the card for exact movie title if BookMyShow uses them
       const headingEl = bestCard.card.querySelector("h1, h2, h3, h4");
       const headingText = headingEl ? headingEl.textContent.trim() : "";
 
