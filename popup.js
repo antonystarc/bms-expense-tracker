@@ -11,20 +11,20 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
   if (!tab.url || !tab.url.includes("bookmyshow.com")) {
-    statusEl.textContent = "Please navigate to your BookMyShow Orders page first.";
+    statusEl.textContent = "Please open in.bookmyshow.com/my-profile/purchase-history first.";
     return;
   }
 
   scanBtn.disabled = true;
   exportPdfBtn.disabled = true;
-  statusEl.textContent = "Auto-scrolling and scanning all orders... Please keep this popup open.";
+  statusEl.textContent = "Clicking 'View older bookings' until all history loads... Keep popup open.";
 
   chrome.scripting.executeScript(
     {
       target: { tabId: tab.id },
-      func: autoScrollAndScrapeBookMyShow
+      func: loadAllPagesAndScrapeBookMyShow
     },
-    async (results) => {
+    (results) => {
       scanBtn.disabled = false;
 
       if (chrome.runtime.lastError || !results || !results[0]) {
@@ -32,7 +32,7 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
         return;
       }
 
-      const { totalAmount, bookings } = results[0].result;
+      const { totalAmount, bookings, clicksPerformed } = results[0].result;
       latestScanData = {
         totalAmount,
         bookings,
@@ -43,7 +43,7 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
         })
       };
 
-      await chrome.storage.local.set({ bmsExportData: latestScanData });
+      localStorage.setItem("bmsExportData", JSON.stringify(latestScanData));
 
       totalEl.textContent = `₹${totalAmount.toLocaleString("en-IN", {
         minimumFractionDigits: 2,
@@ -53,12 +53,12 @@ document.getElementById("scanBtn").addEventListener("click", async () => {
       listEl.innerHTML = "";
 
       if (bookings.length === 0) {
-        statusEl.textContent = "No bookings found. Open Profile -> Your Orders on BookMyShow first.";
+        statusEl.textContent = "No bookings found. Make sure you are on Purchase History.";
         return;
       }
 
       exportPdfBtn.disabled = false;
-      statusEl.textContent = `Scanned ${bookings.length} booking(s). Click Export PDF to save poster sheet.`;
+      statusEl.textContent = `Expanded ${clicksPerformed} older page(s) • Scanned ${bookings.length} total booking(s).`;
 
       bookings.forEach((item) => {
         const card = document.createElement("div");
@@ -125,160 +125,216 @@ function createPlaceholder() {
   return div;
 }
 
-async function autoScrollAndScrapeBookMyShow() {
+async function loadAllPagesAndScrapeBookMyShow() {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const collectedMap = new Map();
 
-  const JUNK_LINE_REGEX = /^(?:₹|Rs\.?|Ticket\s*price|Convenience\s*fees?|Incl\.?\s*of\s*Tax|Base\s*Amount|Integrated\s*GST|Central\s*GST|State\s*GST|IGST|CGST|SGST|Amount\s*Paid|Total\s*Amount|Sub\s*Total|Discount|Offer|Booking\s*ID|Order\s*ID|M-Ticket|Box\s*Office|Confirmed|Cancelled|Failed|Refunded|Payment\s*Mode|UPI|Credit\s*Card|Debit\s*Card|Net\s*Banking|View\s*Details|Download|Send\s*to)/i;
+  const JUNK_LINE_REGEX = /^(?:₹|Rs\.?|Ticket\s*price|Convenience\s*fees?|Incl\.?\s*of\s*Tax|Base\s*Amount|Integrated\s*GST|Central\s*GST|State\s*GST|IGST|CGST|SGST|Amount\s*Paid|Total\s*Amount|Sub\s*Total|Discount|Offer|Booking\s*ID|Order\s*ID|M-Ticket|Box\s*Office|Confirmed|Cancelled|Failed|Refunded|Payment\s*Mode|UPI|Credit\s*Card|Debit\s*Card|Net\s*Banking|View\s*Details|Download|Send\s*to|View\s*older\s*bookings)/i;
 
-  function getScrollContainer() {
-    const candidates = Array.from(document.querySelectorAll("div, main, section"));
-    for (const el of candidates) {
-      const style = window.getComputedStyle(el);
-      if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 200) {
-        return el;
+  // Exact selector matching <button type="button" aria-label="View older bookings">
+  function getViewOlderButton() {
+    const byAria = document.querySelector('button[aria-label="View older bookings"]');
+    if (byAria) {
+      const style = window.getComputedStyle(byAria);
+      if (style.display !== "none" && style.visibility !== "hidden") {
+        return byAria;
       }
     }
-    return document.scrollingElement || document.documentElement;
+    // Fallback by exact button text if aria-label changes
+    const buttons = Array.from(document.querySelectorAll("button"));
+    return (
+      buttons.find((b) => {
+        const style = window.getComputedStyle(b);
+        return (
+          b.textContent.trim().toLowerCase() === "view older bookings" &&
+          style.display !== "none" &&
+          style.visibility !== "hidden"
+        );
+      }) || null
+    );
   }
 
-  function extractVisibleCards() {
-    const allNodes = Array.from(document.querySelectorAll("div, span, p, td, th, strong, b"));
-    const paidLabelNodes = allNodes.filter((el) => {
-      if (el.children.length > 0) return false;
-      const txt = el.textContent.trim();
-      return /^(?:Amount\s*Paid|Total\s*Amount|Net\s*Payable)$/i.test(txt);
+  function triggerReactClick(el) {
+    el.scrollIntoView({ behavior: "instant", block: "center" });
+    const rect = el.getBoundingClientRect();
+    const clientX = rect.left + rect.width / 2;
+    const clientY = rect.top + rect.height / 2;
+
+    ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((eventType) => {
+      el.dispatchEvent(
+        new MouseEvent(eventType, {
+          view: window,
+          bubbles: true,
+          cancelable: true,
+          clientX,
+          clientY
+        })
+      );
     });
+    el.click();
+  }
 
-    paidLabelNodes.forEach((labelEl) => {
-      let row = labelEl.parentElement;
-      let finalAmount = null;
+  function countPaidLabels() {
+    return (document.body.innerText.match(/(?:Amount\s*Paid|Total\s*Amount|Net\s*Payable)/gi) || []).length;
+  }
 
-      for (let i = 0; i < 4 && row && row !== document.body; i++) {
-        const moneyMatches = row.innerText.match(/(?:₹|Rs\.?)\s*([\d,]+(?:\.\d{1,2})?)/gi);
-        if (moneyMatches && moneyMatches.length === 1) {
-          const num = parseFloat(moneyMatches[0].replace(/[^\d.]/g, ""));
-          if (!isNaN(num) && num > 0) {
-            finalAmount = num;
-            break;
-          }
-        }
-        row = row.parentElement;
+  // Step 1: Click button[aria-label="View older bookings"] repeatedly until it is gone/hidden
+  let clicksPerformed = 0;
+  let staleCount = 0;
+
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const btn = getViewOlderButton();
+    if (!btn) break; // Button disappeared -> all bookings loaded
+
+    // Wait if button is temporarily disabled while an API request is in flight
+    if (btn.disabled || btn.getAttribute("aria-disabled") === "true") {
+      await sleep(300);
+      continue;
+    }
+
+    const beforeCount = countPaidLabels();
+    triggerReactClick(btn);
+    clicksPerformed++;
+
+    // Wait up to 5 seconds for new bookings to render or for the button to disappear
+    let progressed = false;
+    for (let poll = 0; poll < 20; poll++) {
+      await sleep(250);
+      const currentBtn = getViewOlderButton();
+      if (!currentBtn || countPaidLabels() > beforeCount) {
+        progressed = true;
+        break;
       }
+    }
 
-      if (!finalAmount) return;
+    if (progressed) {
+      staleCount = 0;
+      await sleep(250); // Brief settle pause before next click
+    } else {
+      staleCount++;
+      if (staleCount >= 3) break;
+    }
+  }
 
-      let card = row ? row.parentElement : labelEl.parentElement;
-      let bestCard = null;
+  // Step 2: Scroll smoothly through the full list so lazy-loaded posters render
+  const scroller = document.scrollingElement || document.documentElement;
+  scroller.scrollTo({ top: 0, behavior: "instant" });
+  await sleep(250);
 
-      for (let depth = 0; depth < 12 && card && card !== document.body; depth++) {
-        const paidCount = (card.innerText.match(/(?:Amount\s*Paid|Total\s*Amount)/gi) || []).length;
-        if (paidCount > 1) break;
+  let prevScroll = -1;
+  for (let s = 0; s < 100; s++) {
+    scroller.scrollBy({ top: Math.max(500, Math.floor(window.innerHeight * 0.85)), behavior: "instant" });
+    await sleep(250);
+    if (Math.abs(scroller.scrollTop - prevScroll) < 5) break;
+    prevScroll = scroller.scrollTop;
+  }
 
-        const lines = card.innerText
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean);
+  // Step 3: Extract every unique order card from the fully expanded DOM
+  const allNodes = Array.from(document.querySelectorAll("div, span, p, td, th, strong, b"));
+  const paidLabelNodes = allNodes.filter((el) => {
+    if (el.children.length > 0) return false;
+    return /^(?:Amount\s*Paid|Total\s*Amount|Net\s*Payable)$/i.test(el.textContent.trim());
+  });
 
-        const candidateTitles = lines.filter(
-          (l) => !JUNK_LINE_REGEX.test(l) && !/^(?:₹|Rs\.?)\s*[\d,]+/i.test(l) && l.length > 2
-        );
+  paidLabelNodes.forEach((labelEl) => {
+    let row = labelEl.parentElement;
+    let finalAmount = null;
 
-        const imgs = Array.from(card.querySelectorAll("img")).filter((img) => {
-          const src = img.currentSrc || img.src || img.getAttribute("data-src") || "";
-          const rect = img.getBoundingClientRect();
-          return (
-            src.startsWith("http") &&
-            !src.includes("icon") &&
-            !src.includes("logo") &&
-            (rect.height === 0 || rect.height >= 35)
-          );
-        });
-
-        if (candidateTitles.length >= 1 && imgs.length >= 1) {
-          bestCard = { card, img: imgs[0], lines, candidateTitles };
+    for (let i = 0; i < 4 && row && row !== document.body; i++) {
+      const moneyMatches = row.innerText.match(/(?:₹|Rs\.?)\s*([\d,]+(?:\.\d{1,2})?)/gi);
+      if (moneyMatches && moneyMatches.length === 1) {
+        const num = parseFloat(moneyMatches[0].replace(/[^\d.]/g, ""));
+        if (!isNaN(num) && num > 0) {
+          finalAmount = num;
           break;
         }
-
-        if (candidateTitles.length >= 2 && !bestCard) {
-          bestCard = { card, img: null, lines, candidateTitles };
-        }
-
-        card = card.parentElement;
       }
-
-      if (!bestCard) return;
-
-      const fullText = bestCard.lines.join(" | ");
-      const bookingIdMatch = fullText.match(/(?:Booking\s*ID|Order\s*ID)\s*:?\s*([A-Z0-9]{6,})/i);
-
-      const headingEl = bestCard.card.querySelector("h1, h2, h3, h4");
-      const headingText = headingEl ? headingEl.textContent.trim() : "";
-
-      const title =
-        headingText && !JUNK_LINE_REGEX.test(headingText)
-          ? headingText
-          : bestCard.candidateTitles[0] || "BookMyShow Order";
-
-      const subtitleLines = bestCard.candidateTitles.filter((l) => l !== title).slice(0, 2);
-      const subtitle = subtitleLines.join(" • ");
-
-      const posterUrl = bestCard.img
-        ? bestCard.img.currentSrc ||
-          bestCard.img.src ||
-          bestCard.img.getAttribute("data-src") ||
-          ""
-        : "";
-
-      const uniqueKey = bookingIdMatch
-        ? `id_${bookingIdMatch[1]}`
-        : `sig_${title}_${subtitle}_${finalAmount}`;
-
-      const existing = collectedMap.get(uniqueKey);
-      if (!existing || (!existing.poster && posterUrl)) {
-        collectedMap.set(uniqueKey, {
-          title,
-          subtitle,
-          amount: finalAmount,
-          poster: posterUrl
-        });
-      }
-    });
-  }
-
-  const scroller = getScrollContainer();
-  scroller.scrollTo({ top: 0, behavior: "instant" });
-  await sleep(300);
-  extractVisibleCards();
-
-  let previousScrollTop = -1;
-  let unchangedScrollCount = 0;
-
-  for (let step = 0; step < 60; step++) {
-    extractVisibleCards();
-
-    const stepSize = Math.max(400, Math.floor(window.innerHeight * 0.75));
-    scroller.scrollBy({ top: stepSize, behavior: "instant" });
-    await sleep(450);
-
-    extractVisibleCards();
-
-    const currentScrollTop = scroller.scrollTop;
-    if (Math.abs(currentScrollTop - previousScrollTop) < 5) {
-      unchangedScrollCount++;
-      await sleep(700);
-      extractVisibleCards();
-      if (unchangedScrollCount >= 3) break;
-    } else {
-      unchangedScrollCount = 0;
+      row = row.parentElement;
     }
-    previousScrollTop = currentScrollTop;
-  }
+
+    if (!finalAmount) return;
+
+    let card = row ? row.parentElement : labelEl.parentElement;
+    let bestCard = null;
+
+    for (let depth = 0; depth < 12 && card && card !== document.body; depth++) {
+      const paidCount = (card.innerText.match(/(?:Amount\s*Paid|Total\s*Amount)/gi) || []).length;
+      if (paidCount > 1) break;
+
+      const lines = card.innerText
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const candidateTitles = lines.filter(
+        (l) => !JUNK_LINE_REGEX.test(l) && !/^(?:₹|Rs\.?)\s*[\d,]+/i.test(l) && l.length > 2
+      );
+
+      const imgs = Array.from(card.querySelectorAll("img")).filter((img) => {
+        const src = img.currentSrc || img.src || img.getAttribute("data-src") || "";
+        const rect = img.getBoundingClientRect();
+        return (
+          src.startsWith("http") &&
+          !src.includes("icon") &&
+          !src.includes("logo") &&
+          (rect.height === 0 || rect.height >= 35)
+        );
+      });
+
+      if (candidateTitles.length >= 1 && imgs.length >= 1) {
+        bestCard = { card, img: imgs[0], lines, candidateTitles };
+        break;
+      }
+
+      if (candidateTitles.length >= 2 && !bestCard) {
+        bestCard = { card, img: null, lines, candidateTitles };
+      }
+
+      card = card.parentElement;
+    }
+
+    if (!bestCard) return;
+
+    const fullText = bestCard.lines.join(" | ");
+    const bookingIdMatch = fullText.match(/(?:Booking\s*ID|Order\s*ID)\s*:?\s*([A-Z0-9]{6,})/i);
+
+    const headingEl = bestCard.card.querySelector("h1, h2, h3, h4");
+    const headingText = headingEl ? headingEl.textContent.trim() : "";
+
+    const title =
+      headingText && !JUNK_LINE_REGEX.test(headingText)
+        ? headingText
+        : bestCard.candidateTitles[0] || "BookMyShow Order";
+
+    const subtitleLines = bestCard.candidateTitles.filter((l) => l !== title).slice(0, 2);
+    const subtitle = subtitleLines.join(" • ");
+
+    const posterUrl = bestCard.img
+      ? bestCard.img.currentSrc ||
+        bestCard.img.src ||
+        bestCard.img.getAttribute("data-src") ||
+        ""
+      : "";
+
+    const uniqueKey = bookingIdMatch
+      ? `id_${bookingIdMatch[1]}`
+      : `sig_${title}_${subtitle}_${finalAmount}`;
+
+    const existing = collectedMap.get(uniqueKey);
+    if (!existing || (!existing.poster && posterUrl)) {
+      collectedMap.set(uniqueKey, {
+        title,
+        subtitle,
+        amount: finalAmount,
+        poster: posterUrl
+      });
+    }
+  });
 
   scroller.scrollTo({ top: 0, behavior: "instant" });
 
   const bookings = Array.from(collectedMap.values());
   const totalAmount = bookings.reduce((sum, item) => sum + item.amount, 0);
 
-  return { totalAmount, bookings };
+  return { totalAmount, bookings, clicksPerformed };
 }

@@ -1,5 +1,5 @@
 document.addEventListener("DOMContentLoaded", async () => {
-  const { bmsExportData } = await chrome.storage.local.get("bmsExportData");
+  const bmsExportData = JSON.parse(localStorage.getItem("bmsExportData") || "null");
   if (!bmsExportData || !bmsExportData.bookings) return;
 
   document.getElementById("exportDate").textContent = `Exported on ${bmsExportData.exportedAt}`;
